@@ -1,0 +1,206 @@
+// JE WEAR — Schema do banco de dados
+// Prisma ORM + SQLite (pronto para migrar para PostgreSQL/Supabase)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Usuários
+// ---------------------------------------------------------------------------
+model User {
+  id           String     @id @default(cuid())
+  name         String
+  email        String     @unique
+  passwordHash String
+  role         String     @default("CUSTOMER") // ADMIN | CUSTOMER
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  orders       Order[]
+  activities   Activity[]
+}
+
+// ---------------------------------------------------------------------------
+// Produtos (Catálogo)
+// ---------------------------------------------------------------------------
+model Product {
+  id         String           @id @default(cuid())
+  name       String
+  slug       String           @unique
+  description String
+  category   String           // CAMISETA | CALCA | TENIS | OCULOS
+  price      Float            // preço base de venda (referência)
+  costPrice  Float            // custo médio de mercadoria (referência)
+  images     String           // JSON array de URLs
+  featured   Boolean          @default(false)
+  bestSeller Boolean          @default(false)
+  active     Boolean          @default(true)
+
+  // Campos fiscais
+  ncm        String?
+  cest       String?
+  origin     String? // origem da mercadoria (0-8)
+  unit       String?          @default("UN")
+
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  variants   ProductVariant[]
+  orderItems OrderItem[]
+
+  @@index([category])
+  @@index([bestSeller])
+}
+
+// ---------------------------------------------------------------------------
+// Variações / SKUs
+// ---------------------------------------------------------------------------
+model ProductVariant {
+  id         String          @id @default(cuid())
+  productId  String
+  product    Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku        String          @unique
+  color      String
+  size       String
+  price      Float
+  costPrice  Float
+  stock      Int             @default(0)
+  minStock   Int             @default(5)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  stockMoves StockMovement[]
+  orderItems OrderItem[]
+
+  @@index([productId])
+  @@index([sku])
+}
+
+// ---------------------------------------------------------------------------
+// Movimentação de Estoque
+// ---------------------------------------------------------------------------
+model StockMovement {
+  id        String         @id @default(cuid())
+  variantId String
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  type      String         // IN | OUT | ADJUST
+  quantity  Int
+  reason    String
+  createdAt DateTime       @default(now())
+
+  @@index([variantId])
+}
+
+// ---------------------------------------------------------------------------
+// Pedidos
+// ---------------------------------------------------------------------------
+model Order {
+  id             String                @id @default(cuid())
+  orderNumber    String                @unique
+  userId         String?
+  user           User?                 @relation(fields: [userId], references: [id])
+  status         String                @default("AGUARDANDO_PAGAMENTO")
+  // AGUARDANDO_PAGAMENTO | PAGO | SEPARANDO | ENVIADO | ENTREGUE | CANCELADO
+
+  customerName   String
+  customerEmail  String
+  customerPhone  String
+  cep            String
+  address        String
+  number         String
+  complement     String?
+  neighborhood   String
+  city           String
+  state          String
+
+  shipping       Float                 @default(0)
+  discount       Float                 @default(0)
+  subtotal       Float
+  total          Float
+
+  paymentMethod  String                // PIX | CARD | BOLETO
+  trackingCode   String?
+  paidAt         DateTime?
+
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  items          OrderItem[]
+  transactions   FinancialTransaction[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Itens do Pedido
+// ---------------------------------------------------------------------------
+model OrderItem {
+  id        String         @id @default(cuid())
+  orderId   String
+  order     Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variantId String
+  variant   ProductVariant @relation(fields: [variantId], references: [id])
+  productId String
+  product   Product        @relation(fields: [productId], references: [id])
+  quantity  Int
+  unitPrice Float
+  total     Float
+
+  @@index([orderId])
+}
+
+// ---------------------------------------------------------------------------
+// Financeiro
+// ---------------------------------------------------------------------------
+model FinancialTransaction {
+  id          String   @id @default(cuid())
+  type        String   // INCOME | EXPENSE
+  category    String   // VENDA | FORNECEDOR | MARKETING | OPERACIONAL | IMPOSTO | OUTRO
+  description String
+  amount      Float
+  dueDate     DateTime
+  paid        Boolean  @default(false)
+  orderId     String?
+  order       Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([type])
+  @@index([dueDate])
+}
+
+// ---------------------------------------------------------------------------
+// Configuração Fiscal
+// ---------------------------------------------------------------------------
+model FiscalConfig {
+  id          String   @id @default(cuid())
+  companyName String
+  cnpj        String
+  ie          String?
+  taxRegime   String?
+  cfop        String?
+  address     String?
+  city        String?
+  state       String?
+  updatedAt   DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Log de Atividades
+// ---------------------------------------------------------------------------
+model Activity {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  detail    String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
